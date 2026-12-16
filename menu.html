@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Menu &amp; Order | Cafe Template</title>
+  <meta name="description" content="Explore our Coffee, Food, Bakery, Drinks, and Combo menu items. Add to cart and place your order directly via WhatsApp, Zomato, or Swiggy.">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,400;1,600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./style.css">
+  <script>
+    try {
+      if (sessionStorage.getItem("cafe_page_transition")) {
+        document.documentElement.classList.add("is-page-entering");
+      }
+    } catch (e) {}
+  </script>
+</head>
+<body data-page="menu">
+  <!-- Luxury Page Transition Curtain -->
+  <div class="page-transition" id="pageTransitionOverlay" aria-hidden="true">
+    <div class="pt-gold-edge"></div>
+    <div class="pt-center">
+      <div class="pt-rings">
+        <span class="pt-ring pt-ring-outer"></span>
+        <span class="pt-ring pt-ring-inner"></span>
+        <span class="pt-monogram" data-brand-monogram>YC</span>
+      </div>
+      <div class="pt-brand" data-brand-name></div>
+      <div class="pt-dest" id="ptDestinationLabel">Menu &amp; Order</div>
+    </div>
+  </div>
+
+  <div class="scroll-progress" id="scrollProgress" aria-hidden="true"></div>
+
+  <!-- Fixed Full-Screen Live 3D Three.js Canvas + Atmospheric Layers -->
+  <canvas id="bg-canvas" aria-hidden="true"></canvas>
+  <div class="bg-ambient-glow" id="bgAmbientGlow" aria-hidden="true"></div>
+  <div class="bg-vignette" aria-hidden="true"></div>
+  <div class="bg-grain" aria-hidden="true"></div>
+
+  <!-- Sticky Blurred Navigation Bar -->
+  <header class="site-header" id="siteHeader">
+    <div class="container nav-inner">
+      <a href="./index.html" class="brand" aria-label="Cafe Home">
+        <span class="brand-mark" data-brand-monogram>YC</span>
+        <span class="brand-name" data-brand-name>Loading...</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Main navigation">
+        <a href="./index.html" class="nav-link">Home</a>
+        <a href="./menu.html" class="nav-link active" aria-current="page">Menu &amp; Order</a>
+        <a href="./contact.html" class="nav-link">About &amp; Contact</a>
+      </nav>
+
+      <div class="nav-actions">
+        <button type="button" class="cart-btn" id="cartOpenBtn" aria-label="Open order cart">
+          <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"></path>
+            <line x1="3" y1="6" x2="21" y2="6"></line>
+            <path d="M16 10a4 4 0 0 1-8 0"></path>
+          </svg>
+          <span>Cart</span>
+          <span class="cart-badge" id="cartCount">0</span>
+        </button>
+
+        <button type="button" class="menu-toggle" id="mobileNavToggle" aria-label="Toggle navigation menu" aria-expanded="false" aria-controls="mobileNavDrawer">
+          <span></span>
+          <span></span>
+          <span></span>
+        </button>
+      </div>
+    </div>
+
+    <div class="mobile-nav" id="mobileNavDrawer" hidden>
+      <a href="./index.html" class="mobile-nav-link">Home</a>
+      <a href="./menu.html" class="mobile-nav-link active" aria-current="page">Menu &amp; Order</a>
+      <a href="./contact.html" class="mobile-nav-link">About &amp; Contact</a>
+    </div>
+  </header>
+
+  <main class="page-content">
+    <!-- Menu Page Header -->
+    <section class="page-hero section">
+      <div class="container">
+        <div class="page-hero-card glass-panel reveal">
+          <span class="eyebrow">FRESHLY PREPARED TO ORDER</span>
+          <h1 class="page-title">Menu &amp; Online Ordering</h1>
+          <p class="section-desc">
+            Select from specialty coffees, gourmet plates, warm bakery treats, craft drinks, and value combos.
+          </p>
+        </div>
+
+        <!-- Order Channel Band -->
+        <div class="order-band glass-panel reveal">
+          <div class="order-band-text">
+            <strong>Choose how you'd like to order:</strong>
+            <span>Order directly on our website via WhatsApp or through our delivery partners.</span>
+          </div>
+          <div class="order-band-actions">
+            <button type="button" class="btn btn-gold" id="orderFromWebsiteBtn">
+              Order from Website
+            </button>
+            <a href="#" class="btn btn-glass btn-zomato" id="menuZomatoBtn" target="_blank" rel="noopener noreferrer">
+              Order on Zomato
+            </a>
+            <a href="#" class="btn btn-glass btn-swiggy" id="menuSwiggyBtn" target="_blank" rel="noopener noreferrer">
+              Order on Swiggy
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Category Tabs + Menu Grid -->
+    <section class="section" id="menuCatalogSection">
+      <div class="container">
+        <div class="menu-controls glass-panel reveal">
+          <div class="category-tabs" id="categoryTabs" role="tablist" aria-label="Menu categories"></div>
+          <div class="menu-search-wrap">
+            <svg class="icon-svg search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="8"></circle>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+            <input type="search" id="menuSearchInput" class="menu-search-input" placeholder="Search coffee, croissant, pasta..." aria-label="Search menu items">
+          </div>
+        </div>
+
+        <div class="menu-status-row" id="menuStatusRow"></div>
+        <div class="cards-grid cards-grid-3" id="menuItemsGrid"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Shared Footer -->
+  <footer class="site-footer" id="sharedFooter"></footer>
+
+  <!-- Shared Slide-In Cart Drawer -->
+  <div id="sharedCartRoot"></div>
+
+  <!-- Toast Notification -->
+  <div class="toast-container" id="toastContainer" aria-live="polite"></div>
+
+  <!-- Three.js r128 + Config + App -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="./config.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

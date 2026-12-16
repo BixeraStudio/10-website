@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>About &amp; Contact | Cafe Template</title>
+  <meta name="description" content="Discover our story, guest reviews, FAQs, opening hours, Google Maps location, and WhatsApp table reservation form.">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,400;1,600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./style.css">
+  <script>
+    try {
+      if (sessionStorage.getItem("cafe_page_transition")) {
+        document.documentElement.classList.add("is-page-entering");
+      }
+    } catch (e) {}
+  </script>
+</head>
+<body data-page="contact">
+  <!-- Luxury Page Transition Curtain -->
+  <div class="page-transition" id="pageTransitionOverlay" aria-hidden="true">
+    <div class="pt-gold-edge"></div>
+    <div class="pt-center">
+      <div class="pt-rings">
+        <span class="pt-ring pt-ring-outer"></span>
+        <span class="pt-ring pt-ring-inner"></span>
+        <span class="pt-monogram" data-brand-monogram>YC</span>
+      </div>
+      <div class="pt-brand" data-brand-name></div>
+      <div class="pt-dest" id="ptDestinationLabel">About &amp; Contact</div>
+    </div>
+  </div>
+
+  <div class="scroll-progress" id="scrollProgress" aria-hidden="true"></div>
+
+  <!-- Fixed Full-Screen Live 3D Three.js Canvas + Atmospheric Layers -->
+  <canvas id="bg-canvas" aria-hidden="true"></canvas>
+  <div class="bg-ambient-glow" id="bgAmbientGlow" aria-hidden="true"></div>
+  <div class="bg-vignette" aria-hidden="true"></div>
+  <div class="bg-grain" aria-hidden="true"></div>
+
+  <!-- Sticky Blurred Navigation Bar -->
+  <header class="site-header" id="siteHeader">
+    <div class="container nav-inner">
+      <a href="./index.html" class="brand" aria-label="Cafe Home">
+        <span class="brand-mark" data-brand-monogram>YC</span>
+        <span class="brand-name" data-brand-name>Loading...</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Main navigation">
+        <a href="./index.html" class="nav-link">Home</a>
+        <a href="./menu.html" class="nav-link">Menu &amp; Order</a>
+        <a href="./contact.html" class="nav-link active" aria-current="page">About &amp; Contact</a>
+      </nav>
+
+      <div class="nav-actions">
+        <button type="button" class="cart-btn" id="cartOpenBtn" aria-label="Open order cart">
+          <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"></path>
+            <line x1="3" y1="6" x2="21" y2="6"></line>
+            <path d="M16 10a4 4 0 0 1-8 0"></path>
+          </svg>
+          <span>Cart</span>
+          <span class="cart-badge" id="cartCount">0</span>
+        </button>
+
+        <button type="button" class="menu-toggle" id="mobileNavToggle" aria-label="Toggle navigation menu" aria-expanded="false" aria-controls="mobileNavDrawer">
+          <span></span>
+          <span></span>
+          <span></span>
+        </button>
+      </div>
+    </div>
+
+    <div class="mobile-nav" id="mobileNavDrawer" hidden>
+      <a href="./index.html" class="mobile-nav-link">Home</a>
+      <a href="./menu.html" class="mobile-nav-link">Menu &amp; Order</a>
+      <a href="./contact.html" class="mobile-nav-link active" aria-current="page">About &amp; Contact</a>
+    </div>
+  </header>
+
+  <main class="page-content">
+    <!-- About Us Section -->
+    <section class="page-hero section">
+      <div class="container">
+        <div class="about-grid">
+          <div class="glass-panel about-story-card reveal">
+            <span class="eyebrow" id="aboutBadge"></span>
+            <h1 class="page-title" id="aboutHeadline"></h1>
+            <div class="about-paragraphs" id="aboutParagraphs"></div>
+            <ul class="about-highlights" id="aboutHighlights"></ul>
+          </div>
+
+          <!-- Our Story in Numbers -->
+          <div class="story-stats-wrap reveal">
+            <div class="glass-panel story-numbers-panel">
+              <span class="eyebrow">MILESTONES</span>
+              <h2 class="section-title-sm">Our Story in Numbers</h2>
+              <div class="story-stats-grid" id="storyStatsGrid"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="section-divider" aria-hidden="true"><span>&#10022;</span></div>
+
+    <!-- 6 Guest Reviews -->
+    <section class="section" id="reviews">
+      <div class="container">
+        <div class="section-head center reveal">
+          <span class="eyebrow">GUEST EXPERIENCES</span>
+          <h2 class="section-title">What Our Guests Say</h2>
+          <p class="section-desc">Verified ratings and reflections from our community.</p>
+        </div>
+        <div class="cards-grid cards-grid-3" id="allReviewsGrid"></div>
+      </div>
+    </section>
+
+    <div class="section-divider" aria-hidden="true"><span>&#10022;</span></div>
+
+    <!-- Expandable FAQ Section -->
+    <section class="section" id="faq">
+      <div class="container">
+        <div class="section-head center reveal">
+          <span class="eyebrow">FREQUENTLY ASKED QUESTIONS</span>
+          <h2 class="section-title">Everything You Need to Know</h2>
+          <p class="section-desc">Quick answers about ordering, payments, dietary options, and reservations.</p>
+        </div>
+        <div class="faq-list" id="faqList"></div>
+      </div>
+    </section>
+
+    <div class="section-divider" aria-hidden="true"><span>&#10022;</span></div>
+
+    <!-- Contact, Hours, Table Booking Form & Map -->
+    <section class="section" id="visit">
+      <div class="container">
+        <div class="section-head reveal">
+          <div>
+            <span class="eyebrow">VISIT OR BOOK A TABLE</span>
+            <h2 class="section-title">Find Us &amp; Get in Touch</h2>
+          </div>
+        </div>
+
+        <div class="contact-layout">
+          <!-- Left: Address, Directions, Call/WhatsApp, Hours -->
+          <div class="contact-info-col">
+            <div class="glass-panel info-card reveal">
+              <h3>Cafe Location</h3>
+              <p class="info-address" id="contactAddress"></p>
+              <p class="info-landmark" id="contactLandmark"></p>
+              <div class="info-actions">
+                <a href="#" class="btn btn-gold" id="directionsBtn" target="_blank" rel="noopener noreferrer">
+                  Get Directions
+                </a>
+                <a href="#" class="btn btn-outline" id="contactCallBtn">
+                  Call <span id="contactPhoneLabel"></span>
+                </a>
+                <a href="#" class="btn btn-glass" id="contactWhatsappBtn" target="_blank" rel="noopener noreferrer">
+                  WhatsApp Us
+                </a>
+              </div>
+            </div>
+
+            <div class="glass-panel info-card reveal">
+              <h3>Opening Hours</h3>
+              <ul class="hours-list" id="openingHoursList"></ul>
+            </div>
+          </div>
+
+          <!-- Right: Table Booking / Enquiry Form -->
+          <div class="glass-panel booking-card reveal">
+            <span class="eyebrow">RESERVATIONS &amp; ENQUIRIES</span>
+            <h3>Book a Table or Send an Enquiry</h3>
+            <p class="form-hint">Fill in your details below — your request will open pre-filled in WhatsApp for instant confirmation.</p>
+
+            <form id="bookingForm" class="booking-form" novalidate>
+              <div class="form-row">
+                <div class="form-group">
+                  <label for="bookingName">Your Name *</label>
+                  <input type="text" id="bookingName" name="name" placeholder="e.g. Aarav Mehta" required>
+                </div>
+                <div class="form-group">
+                  <label for="bookingPhone">Phone Number *</label>
+                  <input type="tel" id="bookingPhone" name="phone" placeholder="e.g. 98765 43210" required>
+                </div>
+              </div>
+
+              <div class="form-row">
+                <div class="form-group">
+                  <label for="bookingGuests">Number of Guests</label>
+                  <select id="bookingGuests" name="guests">
+                    <option value="2 Guests">2 Guests</option>
+                    <option value="3-4 Guests">3–4 Guests</option>
+                    <option value="5-6 Guests">5–6 Guests</option>
+                    <option value="7-10 Guests">7–10 Guests</option>
+                    <option value="10+ Guests (Group / Party)">10+ Guests (Group / Party)</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label for="bookingDateTime">Preferred Date &amp; Time</label>
+                  <input type="datetime-local" id="bookingDateTime" name="datetime">
+                </div>
+              </div>
+
+              <div class="form-group">
+                <label for="bookingMessage">Occasion / Special Request</label>
+                <textarea id="bookingMessage" name="message" rows="3" placeholder="Window table, birthday cake request, outdoor seating, or catering enquiry..."></textarea>
+              </div>
+
+              <button type="submit" class="btn btn-gold btn-full">
+                Send Booking / Enquiry via WhatsApp
+              </button>
+            </form>
+          </div>
+        </div>
+
+        <!-- Embedded Google Map -->
+        <div class="glass-panel map-card reveal">
+          <div class="map-card-head">
+            <div>
+              <h3>Explore Our Neighbourhood</h3>
+              <p id="mapSubtitle"></p>
+            </div>
+            <a href="#" class="btn btn-outline btn-sm" id="mapOpenExternalBtn" target="_blank" rel="noopener noreferrer">
+              Open in Google Maps &nearr;
+            </a>
+          </div>
+          <div class="map-embed-wrap">
+            <iframe
+              id="googleMapIframe"
+              title="Cafe Location Map"
+              loading="lazy"
+              referrerpolicy="no-referrer-when-downgrade"
+              allowfullscreen>
+            </iframe>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Shared Footer -->
+  <footer class="site-footer" id="sharedFooter"></footer>
+
+  <!-- Shared Slide-In Cart Drawer -->
+  <div id="sharedCartRoot"></div>
+
+  <!-- Toast Notification -->
+  <div class="toast-container" id="toastContainer" aria-live="polite"></div>
+
+  <!-- Three.js r128 + Config + App -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="./config.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Home | Cafe Template</title>
+  <meta name="description" content="Specialty coffee, fresh artisanal bakery, and all-day kitchen favourites. Order online via WhatsApp, Zomato, or Swiggy.">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,400;1,600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./style.css">
+  <script>
+    try {
+      if (sessionStorage.getItem("cafe_page_transition")) {
+        document.documentElement.classList.add("is-page-entering");
+      }
+    } catch (e) {}
+  </script>
+</head>
+<body data-page="home">
+  <!-- Luxury Page Transition Curtain -->
+  <div class="page-transition" id="pageTransitionOverlay" aria-hidden="true">
+    <div class="pt-gold-edge"></div>
+    <div class="pt-center">
+      <div class="pt-rings">
+        <span class="pt-ring pt-ring-outer"></span>
+        <span class="pt-ring pt-ring-inner"></span>
+        <span class="pt-monogram" data-brand-monogram>YC</span>
+      </div>
+      <div class="pt-brand" data-brand-name></div>
+      <div class="pt-dest" id="ptDestinationLabel">Welcome</div>
+    </div>
+  </div>
+
+  <!-- Scroll Progress Hairline -->
+  <div class="scroll-progress" id="scrollProgress" aria-hidden="true"></div>
+
+  <!-- Fixed Full-Screen Live 3D Three.js Canvas + Atmospheric Layers -->
+  <canvas id="bg-canvas" aria-hidden="true"></canvas>
+  <div class="bg-ambient-glow" id="bgAmbientGlow" aria-hidden="true"></div>
+  <div class="bg-vignette" aria-hidden="true"></div>
+  <div class="bg-grain" aria-hidden="true"></div>
+
+  <!-- Sticky Blurred Navigation Bar -->
+  <header class="site-header" id="siteHeader">
+    <div class="container nav-inner">
+      <a href="./index.html" class="brand" aria-label="Cafe Home">
+        <span class="brand-mark" data-brand-monogram>YC</span>
+        <span class="brand-name" data-brand-name>Loading...</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Main navigation">
+        <a href="./index.html" class="nav-link active" aria-current="page">Home</a>
+        <a href="./menu.html" class="nav-link">Menu &amp; Order</a>
+        <a href="./contact.html" class="nav-link">About &amp; Contact</a>
+      </nav>
+
+      <div class="nav-actions">
+        <button type="button" class="cart-btn" id="cartOpenBtn" aria-label="Open order cart">
+          <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"></path>
+            <line x1="3" y1="6" x2="21" y2="6"></line>
+            <path d="M16 10a4 4 0 0 1-8 0"></path>
+          </svg>
+          <span>Cart</span>
+          <span class="cart-badge" id="cartCount">0</span>
+        </button>
+
+        <button type="button" class="menu-toggle" id="mobileNavToggle" aria-label="Toggle navigation menu" aria-expanded="false" aria-controls="mobileNavDrawer">
+          <span></span>
+          <span></span>
+          <span></span>
+        </button>
+      </div>
+    </div>
+
+    <div class="mobile-nav" id="mobileNavDrawer" hidden>
+      <a href="./index.html" class="mobile-nav-link active" aria-current="page">Home</a>
+      <a href="./menu.html" class="mobile-nav-link">Menu &amp; Order</a>
+      <a href="./contact.html" class="mobile-nav-link">About &amp; Contact</a>
+    </div>
+  </header>
+
+  <main class="page-content">
+    <!-- Editorial Luxury Hero Section -->
+    <section class="hero section">
+      <div class="container">
+        <div class="hero-stage">
+          <div class="hero-card glass-panel reveal">
+            <div class="hero-top-meta">
+              <span class="live-status-pill">
+                <span class="live-pulse"></span>
+                <span id="heroBadge">Specialty Roastery</span>
+              </span>
+            </div>
+
+            <h1 class="hero-title" id="heroTagline"></h1>
+            <p class="hero-subtitle" id="heroIntro"></p>
+
+            <div class="hero-actions">
+              <a href="./menu.html" class="btn btn-gold btn-lg">
+                <span>Order Online</span>
+                <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg>
+              </a>
+              <a href="#" class="btn btn-glass btn-zomato" id="heroZomatoBtn" target="_blank" rel="noopener noreferrer">
+                Order on Zomato
+              </a>
+              <a href="#" class="btn btn-glass btn-swiggy" id="heroSwiggyBtn" target="_blank" rel="noopener noreferrer">
+                Order on Swiggy
+              </a>
+              <a href="#" class="btn btn-outline" id="heroCallBtn">
+                <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"></path></svg>
+                <span>Call Us</span>
+              </a>
+            </div>
+          </div>
+
+          <!-- Open-Air Right Showcase Space letting the 3D Latte Cup shine -->
+          <div class="hero-3d-spacer" aria-hidden="true">
+            <div class="hero-scroll-cue">
+              <span class="scroll-cue-line"></span>
+              <span>Scroll to Explore</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Stats Row -->
+        <div class="stats-grid" id="heroStatsGrid"></div>
+      </div>
+    </section>
+
+    <div class="section-divider" aria-hidden="true"><span>&#10022;</span></div>
+
+    <!-- Popular Picks (1 from each category) -->
+    <section class="section">
+      <div class="container">
+        <div class="section-head reveal">
+          <div>
+            <span class="eyebrow">CURATED SIGNATURES</span>
+            <h2 class="section-title">Popular Picks</h2>
+            <p class="section-desc">One house favourite from each menu category — ready to add straight to your bag.</p>
+          </div>
+          <a href="./menu.html" class="btn btn-outline">Full Menu &rarr;</a>
+        </div>
+        <div class="cards-grid cards-grid-5" id="popularPicksGrid"></div>
+      </div>
+    </section>
+
+    <div class="section-divider" aria-hidden="true"><span>&#10022;</span></div>
+
+    <!-- How Ordering Works -->
+    <section class="section">
+      <div class="container">
+        <div class="section-head center reveal">
+          <span class="eyebrow">SEAMLESS &amp; DIRECT</span>
+          <h2 class="section-title">How Ordering Works</h2>
+          <p class="section-desc">Freshly prepared orders sent directly to our counter in four effortless steps.</p>
+        </div>
+        <div class="cards-grid cards-grid-4" id="howItWorksGrid"></div>
+      </div>
+    </section>
+
+    <div class="section-divider" aria-hidden="true"><span>&#10022;</span></div>
+
+    <!-- Today's Offers -->
+    <section class="section">
+      <div class="container">
+        <div class="section-head reveal">
+          <div>
+            <span class="eyebrow">LIMITED DAILY PERKS</span>
+            <h2 class="section-title">Today's Offers</h2>
+            <p class="section-desc">Handpicked pairings and exclusive website perks crafted for every craving.</p>
+          </div>
+        </div>
+        <div class="cards-grid cards-grid-3" id="offersGrid"></div>
+      </div>
+    </section>
+
+    <div class="section-divider" aria-hidden="true"><span>&#10022;</span></div>
+
+    <!-- Why Guests Love Us -->
+    <section class="section">
+      <div class="container">
+        <div class="section-head center reveal">
+          <span class="eyebrow">THE DIFFERENCE IN EVERY CUP</span>
+          <h2 class="section-title">Why Guests Love Us</h2>
+          <p class="section-desc">Thoughtful sourcing, skilled baristas, and warmth you can taste.</p>
+        </div>
+        <div class="cards-grid cards-grid-4" id="whyLoveGrid"></div>
+      </div>
+    </section>
+
+    <div class="section-divider" aria-hidden="true"><span>&#10022;</span></div>
+
+    <!-- Customer Reviews -->
+    <section class="section">
+      <div class="container">
+        <div class="section-head reveal">
+          <div>
+            <span class="eyebrow">WORD ON THE STREET</span>
+            <h2 class="section-title">Guest Reviews</h2>
+            <p class="section-desc">Real notes from coffee regulars, brunch lovers, and remote creatives.</p>
+          </div>
+          <a href="./contact.html#reviews" class="btn btn-outline">All 6 Reviews &rarr;</a>
+        </div>
+        <div class="cards-grid cards-grid-3" id="homeReviewsGrid"></div>
+      </div>
+    </section>
+
+    <!-- Party & Catering CTA -->
+    <section class="section">
+      <div class="container">
+        <div class="cta-banner glass-panel reveal" id="cateringBanner">
+          <div class="cta-copy">
+            <span class="eyebrow" id="cateringBadge"></span>
+            <h2 class="section-title" id="cateringTitle"></h2>
+            <p class="section-desc" id="cateringDesc"></p>
+          </div>
+          <div class="cta-actions">
+            <a href="#" class="btn btn-gold btn-lg" id="cateringWhatsappBtn" target="_blank" rel="noopener noreferrer">
+              WhatsApp for Catering
+            </a>
+            <a href="#" class="btn btn-outline" id="cateringCallBtn">
+              Call <span id="cateringPhoneLabel"></span>
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Shared Footer -->
+  <footer class="site-footer" id="sharedFooter"></footer>
+
+  <!-- Shared Slide-In Cart Drawer -->
+  <div id="sharedCartRoot"></div>
+
+  <!-- Toast Notification -->
+  <div class="toast-container" id="toastContainer" aria-live="polite"></div>
+
+  <!-- Three.js r128 + Config + App -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="./config.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
