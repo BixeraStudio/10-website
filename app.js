@@ -220,18 +220,38 @@
       });
     }
 
-    // Cursor-reactive specular spotlight on glass cards & panels
-    document.addEventListener(
-      "pointermove",
-      (e) => {
-        const card = e.target.closest(".glass-card, .glass-panel");
-        if (!card) return;
-        const rect = card.getBoundingClientRect();
-        card.style.setProperty("--mx", `${e.clientX - rect.left}px`);
-        card.style.setProperty("--my", `${e.clientY - rect.top}px`);
-      },
-      { passive: true }
-    );
+    // Cursor-reactive specular spotlight (desktop hover devices only to keep mobile lag-free)
+    if (window.matchMedia && window.matchMedia("(hover: hover)").matches) {
+      document.addEventListener(
+        "pointermove",
+        (e) => {
+          const card = e.target.closest(".glass-card, .glass-panel");
+          if (!card) return;
+          const rect = card.getBoundingClientRect();
+          card.style.setProperty("--mx", `${e.clientX - rect.left}px`);
+          card.style.setProperty("--my", `${e.clientY - rect.top}px`);
+        },
+        { passive: true }
+      );
+    }
+  }
+
+  function renderMobileQuickBar() {
+    if (document.getElementById("mobileQuickBar")) return;
+    const bar = document.createElement("nav");
+    bar.id = "mobileQuickBar";
+    bar.className = "mobile-quick-bar";
+    bar.setAttribute("aria-label", "Mobile quick actions");
+    bar.innerHTML = `
+      <a href="./menu.html" class="mqb-btn">Menu</a>
+      <button type="button" class="mqb-btn mqb-btn-gold" id="mqbCartBtn">
+        Cart (<span id="mqbCartCount">0</span>) &bull; <span id="mqbCartTotal">${formatPrice(0)}</span>
+      </button>
+      <a href="tel:${escapeHtml(CONFIG.phoneTel || "")}" class="mqb-btn">Call</a>
+    `;
+    document.body.appendChild(bar);
+    const mqbCartBtn = document.getElementById("mqbCartBtn");
+    if (mqbCartBtn) mqbCartBtn.addEventListener("click", openCartDrawer);
   }
 
   function renderSharedFooter() {
@@ -489,7 +509,20 @@
     const subtotal = getCartSubtotal();
 
     const badge = document.getElementById("cartCount");
-    if (badge) badge.textContent = String(count);
+    if (badge) {
+      const prev = badge.textContent;
+      badge.textContent = String(count);
+      if (prev !== String(count)) {
+        badge.classList.remove("pop");
+        void badge.offsetWidth;
+        badge.classList.add("pop");
+      }
+    }
+
+    const mqbCount = document.getElementById("mqbCartCount");
+    const mqbTotal = document.getElementById("mqbCartTotal");
+    if (mqbCount) mqbCount.textContent = String(count);
+    if (mqbTotal) mqbTotal.textContent = formatPrice(subtotal);
 
     const emptyState = document.getElementById("cartEmptyState");
     const filledState = document.getElementById("cartFilledState");
@@ -1034,13 +1067,62 @@
   }
 
   // --------------------------------------------------------------------------
-  // SCROLL REVEAL OBSERVER
+  // SCROLL REVEAL OBSERVER + STAGGERED STAT COUNT-UP
   // --------------------------------------------------------------------------
   let revealObserver = null;
+
+  function animateStatCounter(el) {
+    if (!el || el.dataset.counted) return;
+    el.dataset.counted = "1";
+    const original = el.textContent.trim();
+    const match = original.match(/^([^\d]*)([\d,]+(?:\.\d+)?)(.*)$/);
+    if (!match) return;
+
+    const prefix = match[1];
+    const numStr = match[2];
+    const suffix = match[3];
+    const targetVal = parseFloat(numStr.replace(/,/g, ""));
+    if (!isFinite(targetVal) || targetVal <= 0) return;
+
+    const hasDecimal = numStr.includes(".");
+    const decimals = hasDecimal ? numStr.split(".")[1].length : 0;
+    const useCommas = numStr.includes(",");
+    const duration = 850;
+    const start = performance.now();
+
+    function tick(now) {
+      const p = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - p, 3);
+      const current = targetVal * eased;
+      let formatted = hasDecimal ? current.toFixed(decimals) : String(Math.round(current));
+      if (useCommas) {
+        formatted = Number(formatted).toLocaleString("en-IN");
+      }
+      el.textContent = `${prefix}${formatted}${suffix}`;
+      if (p < 1) {
+        requestAnimationFrame(tick);
+      } else {
+        el.textContent = original;
+      }
+    }
+
+    requestAnimationFrame(tick);
+  }
 
   function observeReveals() {
     const items = document.querySelectorAll(".reveal:not(.is-visible)");
     if (!items.length) return;
+
+    // Assign clean stagger index within parent grids
+    items.forEach((el) => {
+      if (el.parentElement) {
+        const siblings = Array.from(el.parentElement.children).filter((c) =>
+          c.classList.contains("reveal")
+        );
+        const idx = siblings.indexOf(el);
+        if (idx >= 0) el.style.setProperty("--stagger", String(idx % 6));
+      }
+    });
 
     if (!("IntersectionObserver" in window)) {
       items.forEach((el) => el.classList.add("is-visible"));
@@ -1053,11 +1135,12 @@
           entries.forEach((entry) => {
             if (entry.isIntersecting) {
               entry.target.classList.add("is-visible");
+              entry.target.querySelectorAll(".stat-value").forEach(animateStatCounter);
               revealObserver.unobserve(entry.target);
             }
           });
         },
-        { threshold: 0.08, rootMargin: "0px 0px -30px 0px" }
+        { threshold: 0.06, rootMargin: "0px 0px -24px 0px" }
       );
     }
 
@@ -1065,43 +1148,51 @@
   }
 
   // --------------------------------------------------------------------------
-  // CINEMATIC SCROLL-CHOREOGRAPHED 3D BACKGROUND SCENE (Three.js r128)
-  // - Act 1 (Top): Hero latte cup with saucer, spoon & floating treats
-  // - Act 2 (Mid-scroll): 3D Coffee Flask glides in, tilts & pours live stream
-  //   into the cup with rising liquid level, crema ripples & splash droplets
-  // - Act 3 (Lower-scroll): Flask lifts away as camera arcs overhead
-  // - Act 4 (Bottom): Camera slowly dives INSIDE the cup into an animated
-  //   micro-world of swirling golden crema, rising bubbles & warm ember glow
+  // SMOOTH 60FPS 3D CAFE SCENE (Three.js r128)
+  // - Uses lightweight MeshPhongMaterial + InstancedMesh + low DPR for
+  //   silky performance on mobile phones and low-end laptops
+  // - Teapot/flask is live and clearly visible on both mobile and desktop,
+  //   pouring into the cup and smoothly transitioning to a top-of-cup view
   // --------------------------------------------------------------------------
   function initThreeBackground() {
     const canvas = document.getElementById("bg-canvas");
     if (!canvas || typeof THREE === "undefined") return;
 
     try {
+      const isMobile = window.innerWidth <= 768;
+      const isCoarse =
+        window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
+      const maxDpr = isMobile || isCoarse ? 1 : 1.5;
+
+      const latheSegs = isMobile ? 28 : 44;
+      const torusTubular = isMobile ? 22 : 34;
+      const steamCount = isMobile ? 14 : 22;
+      const beanCount = isMobile ? 12 : 20;
+      const emberCount = isMobile ? 28 : 50;
+      const streamBeadCount = isMobile ? 22 : 30;
+      const splashCount = isMobile ? 8 : 12;
+
       const scene = new THREE.Scene();
       const baseBgColor = new THREE.Color(0x0e0a08);
-      const midBgColor = new THREE.Color(0x160e09);
-      const insideBgColor = new THREE.Color(0x1b1008);
+      const midBgColor = new THREE.Color(0x150d08);
       scene.background = baseBgColor.clone();
-      scene.fog = new THREE.FogExp2(0x0e0a08, 0.04);
+      scene.fog = new THREE.FogExp2(0x0e0a08, 0.036);
 
       const camera = new THREE.PerspectiveCamera(
-        42,
+        isMobile ? 48 : 42,
         window.innerWidth / window.innerHeight,
-        0.08,
-        120
+        0.1,
+        90
       );
-      camera.position.set(0, 1.35, 10.6);
+      camera.position.set(0, 1.35, isMobile ? 12.2 : 10.6);
 
       const renderer = new THREE.WebGLRenderer({
         canvas: canvas,
-        antialias: true,
+        antialias: !isMobile,
         powerPreference: "high-performance"
       });
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 3));
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
       renderer.setSize(window.innerWidth, window.innerHeight);
-      renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.24;
 
       function smoothstep(edge0, edge1, x) {
         const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
@@ -1110,21 +1201,22 @@
 
       function createGlowTexture(stops) {
         const c = document.createElement("canvas");
-        c.width = 256;
-        c.height = 256;
+        c.width = 64;
+        c.height = 64;
         const ctx = c.getContext("2d");
-        const grad = ctx.createRadialGradient(128, 128, 4, 128, 128, 128);
+        const grad = ctx.createRadialGradient(32, 32, 2, 32, 32, 32);
         stops.forEach(([pos, col]) => grad.addColorStop(pos, col));
         ctx.fillStyle = grad;
-        ctx.fillRect(0, 0, 256, 256);
+        ctx.fillRect(0, 0, 64, 64);
         return new THREE.CanvasTexture(c);
       }
 
       function createLatteArtTexture() {
         const c = document.createElement("canvas");
-        c.width = 512;
-        c.height = 512;
+        c.width = 256;
+        c.height = 256;
         const ctx = c.getContext("2d");
+        ctx.scale(0.5, 0.5);
 
         const base = ctx.createRadialGradient(256, 256, 18, 256, 256, 256);
         base.addColorStop(0, "#8c5027");
@@ -1139,13 +1231,13 @@
         for (let i = 0; i < 6; i++) {
           const y = -80 + i * 34;
           const w = 135 - Math.abs(i - 2.2) * 28;
-          ctx.fillStyle = "rgba(248, 226, 192, 0.74)";
+          ctx.fillStyle = "rgba(248, 226, 192, 0.76)";
           ctx.beginPath();
           ctx.ellipse(-w * 0.34, y, w * 0.42, 16, -0.32, 0, Math.PI * 2);
           ctx.ellipse(w * 0.34, y, w * 0.42, 16, 0.32, 0, Math.PI * 2);
           ctx.fill();
         }
-        ctx.strokeStyle = "rgba(255, 244, 224, 0.88)";
+        ctx.strokeStyle = "rgba(255, 244, 224, 0.9)";
         ctx.lineWidth = 8;
         ctx.lineCap = "round";
         ctx.beginPath();
@@ -1153,88 +1245,71 @@
         ctx.lineTo(0, 120);
         ctx.stroke();
 
-        ctx.fillStyle = "rgba(255, 240, 214, 0.88)";
+        ctx.fillStyle = "rgba(255, 240, 214, 0.9)";
         ctx.beginPath();
         ctx.arc(0, -110, 22, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
 
-        const tex = new THREE.CanvasTexture(c);
-        tex.anisotropy = 4;
-        return tex;
+        return new THREE.CanvasTexture(c);
       }
 
       const steamTexture = createGlowTexture([
-        [0, "rgba(255, 244, 226, 0.46)"],
-        [0.42, "rgba(245, 220, 185, 0.16)"],
+        [0, "rgba(255, 244, 226, 0.42)"],
+        [0.45, "rgba(245, 220, 185, 0.14)"],
         [1, "rgba(0, 0, 0, 0)"]
       ]);
 
       const emberTexture = createGlowTexture([
         [0, "rgba(255, 234, 178, 1)"],
-        [0.35, "rgba(232, 158, 68, 0.56)"],
-        [1, "rgba(0, 0, 0, 0)"]
-      ]);
-
-      const bokehTexture = createGlowTexture([
-        [0, "rgba(248, 210, 145, 0.34)"],
-        [0.5, "rgba(224, 152, 66, 0.11)"],
+        [0.35, "rgba(232, 158, 68, 0.55)"],
         [1, "rgba(0, 0, 0, 0)"]
       ]);
 
       const latteTexture = createLatteArtTexture();
 
-      // Cinematic Lighting
-      const hemiLight = new THREE.HemisphereLight(0xffe7c6, 0x180e08, 0.92);
-      scene.add(hemiLight);
+      // Lightweight 3-Light Rig (fast on mobile & Intel GPUs)
+      scene.add(new THREE.AmbientLight(0xffe2ba, 0.78));
 
-      const keyLight = new THREE.PointLight(0xebb060, 3.2, 36);
-      keyLight.position.set(5.5, 5.5, 6.8);
+      const keyLight = new THREE.DirectionalLight(0xf6cf92, 1.35);
+      keyLight.position.set(5, 8, 6);
       scene.add(keyLight);
 
-      const warmFill = new THREE.PointLight(0xd9732e, 2.2, 32);
-      warmFill.position.set(-7.0, -2.5, 4.5);
+      const warmFill = new THREE.PointLight(0xd97a32, 1.05, 26);
+      warmFill.position.set(-5, 1, 5);
       scene.add(warmFill);
 
-      const rimLight = new THREE.PointLight(0xfff2dc, 1.8, 28);
-      rimLight.position.set(1.5, 5.0, -5.5);
-      scene.add(rimLight);
-
-      // Ambient World Group (donuts, beans, bokeh, embers)
       const worldGroup = new THREE.Group();
       scene.add(worldGroup);
 
-      // Cup + Flask Rig (aligned cleanly so flask always pours dead-center into cup)
       const cupRig = new THREE.Group();
-      const desktopBaseCupX = window.innerWidth < 768 ? 0.3 : 2.95;
-      cupRig.position.set(desktopBaseCupX, -0.55, 0.2);
+      cupRig.scale.setScalar(isMobile ? 0.78 : 1.0);
       scene.add(cupRig);
 
-      // --- 1. LUXURY 3D COFFEE CUP, SAUCER, SPOON & LIQUID ---
+      // --- 1. COFFEE CUP, SAUCER, SPOON & LATTE ART TOP ---
       const cupGroup = new THREE.Group();
-      cupGroup.scale.setScalar(1.08);
+      cupGroup.scale.setScalar(1.06);
       cupRig.add(cupGroup);
 
-      const porcelainMat = new THREE.MeshStandardMaterial({
-        color: 0x1e140e,
-        roughness: 0.22,
-        metalness: 0.24,
+      const porcelainMat = new THREE.MeshPhongMaterial({
+        color: 0x20150f,
+        specular: 0x6b4b32,
+        shininess: 48,
         side: THREE.DoubleSide
       });
 
-      const goldMat = new THREE.MeshStandardMaterial({
-        color: 0xeab464,
-        roughness: 0.18,
-        metalness: 0.92
+      const goldMat = new THREE.MeshPhongMaterial({
+        color: 0xe6af5e,
+        specular: 0xfff0cc,
+        shininess: 95
       });
 
-      const coffeeSurfaceMat = new THREE.MeshStandardMaterial({
+      const coffeeSurfaceMat = new THREE.MeshPhongMaterial({
         map: latteTexture,
-        roughness: 0.22,
-        metalness: 0.1
+        specular: 0x5c381f,
+        shininess: 26
       });
 
-      // Deeper sculpted cup for dramatic inside-the-cup dive
       const cupPoints = [
         new THREE.Vector2(0.0, 0.0),
         new THREE.Vector2(0.78, 0.0),
@@ -1248,18 +1323,12 @@
         new THREE.Vector2(0.72, 0.18),
         new THREE.Vector2(0.0, 0.18)
       ];
-      const cupMesh = new THREE.Mesh(new THREE.LatheGeometry(cupPoints, 96), porcelainMat);
-      cupGroup.add(cupMesh);
+      cupGroup.add(new THREE.Mesh(new THREE.LatheGeometry(cupPoints, latheSegs), porcelainMat));
 
-      const cupRim = new THREE.Mesh(new THREE.TorusGeometry(1.25, 0.025, 18, 96), goldMat);
+      const cupRim = new THREE.Mesh(new THREE.TorusGeometry(1.25, 0.025, 10, latheSegs), goldMat);
       cupRim.rotation.x = Math.PI / 2;
       cupRim.position.y = 1.78;
       cupGroup.add(cupRim);
-
-      const cupBaseBand = new THREE.Mesh(new THREE.TorusGeometry(0.84, 0.015, 12, 72), goldMat);
-      cupBaseBand.rotation.x = Math.PI / 2;
-      cupBaseBand.position.y = 0.08;
-      cupGroup.add(cupBaseBand);
 
       const handleCurve = new THREE.CatmullRomCurve3([
         new THREE.Vector3(1.2, 1.5, 0),
@@ -1268,23 +1337,22 @@
         new THREE.Vector3(1.54, 0.56, 0),
         new THREE.Vector3(1.04, 0.5, 0)
       ]);
-      const handleMesh = new THREE.Mesh(
-        new THREE.TubeGeometry(handleCurve, 36, 0.09, 18, false),
-        porcelainMat
+      cupGroup.add(
+        new THREE.Mesh(new THREE.TubeGeometry(handleCurve, 18, 0.09, 10, false), porcelainMat)
       );
-      cupGroup.add(handleMesh);
 
-      // Coffee Liquid Surface + Dynamic Fill Group
+      // Coffee Liquid Surface
       const coffeeLiquidGroup = new THREE.Group();
-      coffeeLiquidGroup.position.y = 1.18;
+      coffeeLiquidGroup.position.y = 1.24;
       cupGroup.add(coffeeLiquidGroup);
 
-      const coffeeSurface = new THREE.Mesh(new THREE.CircleGeometry(1.12, 64), coffeeSurfaceMat);
+      const coffeeSurface = new THREE.Mesh(new THREE.CircleGeometry(1.12, latheSegs), coffeeSurfaceMat);
       coffeeSurface.rotation.x = -Math.PI / 2;
       coffeeLiquidGroup.add(coffeeSurface);
 
-      // Concentric Crema Ripple Rings (pulse when flask pours)
+      // Concentric Crema Ripple Rings
       const rippleRings = [];
+      const rippleGeo = new THREE.RingGeometry(0.08, 0.13, 28);
       for (let i = 0; i < 3; i++) {
         const rMat = new THREE.MeshBasicMaterial({
           color: 0xf6d59f,
@@ -1292,24 +1360,24 @@
           opacity: 0,
           side: THREE.DoubleSide
         });
-        const rMesh = new THREE.Mesh(new THREE.RingGeometry(0.08, 0.13, 48), rMat);
+        const rMesh = new THREE.Mesh(rippleGeo, rMat);
         rMesh.rotation.x = -Math.PI / 2;
         rMesh.position.y = 0.012;
         coffeeLiquidGroup.add(rMesh);
         rippleRings.push({ mesh: rMesh, mat: rMat, phase: i / 3 });
       }
 
-      // Swirling Golden Crema Vortex Particles (visible & luminous inside the cup!)
-      const vortexCount = 90;
+      // Swirling Golden Crema Vortex Particles on Top
+      const vortexCount = isMobile ? 28 : 48;
       const vortexPositions = new Float32Array(vortexCount * 3);
       const vortexData = [];
       for (let i = 0; i < vortexCount; i++) {
-        const r = 0.08 + Math.random() * 0.96;
+        const r = 0.08 + Math.random() * 0.95;
         const a = Math.random() * Math.PI * 2;
         vortexPositions[i * 3] = Math.cos(a) * r;
-        vortexPositions[i * 3 + 1] = 0.02 + Math.random() * 0.06;
+        vortexPositions[i * 3 + 1] = 0.025;
         vortexPositions[i * 3 + 2] = Math.sin(a) * r;
-        vortexData.push({ r, a, speed: 0.65 + (1 - r) * 1.15 });
+        vortexData.push({ r, a, speed: 0.65 + (1 - r) * 1.1 });
       }
       const vortexGeo = new THREE.BufferGeometry();
       vortexGeo.setAttribute("position", new THREE.BufferAttribute(vortexPositions, 3));
@@ -1318,50 +1386,13 @@
         map: emberTexture,
         color: 0xf7d396,
         transparent: true,
-        opacity: 0.35,
+        opacity: 0.42,
         blending: THREE.AdditiveBlending,
         depthWrite: false
       });
-      const vortexPoints = new THREE.Points(vortexGeo, vortexMat);
-      coffeeLiquidGroup.add(vortexPoints);
+      coffeeLiquidGroup.add(new THREE.Points(vortexGeo, vortexMat));
 
-      // Inside-Cup Effervescent Rising Bubbles (animated micro-world when diving inside)
-      const insideBubbles = [];
-      const bubbleMat = new THREE.MeshStandardMaterial({
-        color: 0xf6d59f,
-        emissive: 0xd98e32,
-        emissiveIntensity: 0.55,
-        roughness: 0.12,
-        metalness: 0.7,
-        transparent: true,
-        opacity: 0.78
-      });
-      const bubbleGeo = new THREE.SphereGeometry(0.026, 12, 10);
-      for (let i = 0; i < 42; i++) {
-        const b = new THREE.Mesh(bubbleGeo, bubbleMat);
-        const angle = Math.random() * Math.PI * 2;
-        const rad = 0.1 + Math.random() * 0.92;
-        const progress = Math.random();
-        b.position.set(Math.cos(angle) * rad, 1.2 + progress * 0.75, Math.sin(angle) * rad);
-        const s = 0.55 + Math.random() * 1.1;
-        b.scale.setScalar(s);
-        cupGroup.add(b);
-        insideBubbles.push({
-          mesh: b,
-          angle,
-          rad,
-          progress,
-          speed: 0.25 + Math.random() * 0.35,
-          swirl: (Math.random() - 0.5) * 1.4
-        });
-      }
-
-      // Warm Interior Espresso Light (illuminates inside the cup during pour & dive)
-      const interiorLight = new THREE.PointLight(0xf2ad52, 0.8, 5.5);
-      interiorLight.position.set(0, 1.65, 0);
-      cupGroup.add(interiorLight);
-
-      // Sculpted Saucer & Golden Spoon
+      // Saucer & Golden Spoon
       const saucerPoints = [
         new THREE.Vector2(0.0, -0.14),
         new THREE.Vector2(0.98, -0.14),
@@ -1372,19 +1403,21 @@
         new THREE.Vector2(0.94, -0.07),
         new THREE.Vector2(0.0, -0.07)
       ];
-      const saucerMesh = new THREE.Mesh(new THREE.LatheGeometry(saucerPoints, 96), porcelainMat);
-      cupGroup.add(saucerMesh);
+      cupGroup.add(new THREE.Mesh(new THREE.LatheGeometry(saucerPoints, latheSegs), porcelainMat));
 
-      const saucerGoldRing = new THREE.Mesh(new THREE.TorusGeometry(1.97, 0.018, 14, 96), goldMat);
+      const saucerGoldRing = new THREE.Mesh(
+        new THREE.TorusGeometry(1.97, 0.018, 8, latheSegs),
+        goldMat
+      );
       saucerGoldRing.rotation.x = Math.PI / 2;
       saucerGoldRing.position.y = 0.13;
       cupGroup.add(saucerGoldRing);
 
       const spoonGroup = new THREE.Group();
-      const spoonHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.032, 1.35, 16), goldMat);
+      const spoonHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.032, 1.35, 8), goldMat);
       spoonHandle.rotation.z = Math.PI / 2;
       spoonHandle.position.set(0.35, 0, 0);
-      const spoonBowl = new THREE.Mesh(new THREE.SphereGeometry(0.16, 20, 14), goldMat);
+      const spoonBowl = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), goldMat);
       spoonBowl.scale.set(1.35, 0.35, 0.85);
       spoonBowl.position.set(-0.36, -0.01, 0);
       spoonGroup.add(spoonHandle, spoonBowl);
@@ -1393,171 +1426,125 @@
       spoonGroup.rotation.z = -0.06;
       cupGroup.add(spoonGroup);
 
-      const coasterGlow = new THREE.Sprite(
-        new THREE.SpriteMaterial({
-          map: bokehTexture,
-          color: 0xe8b263,
-          transparent: true,
-          opacity: 0.42,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false
-        })
-      );
-      coasterGlow.position.set(0, -0.18, 0);
-      coasterGlow.scale.set(5.6, 2.8, 1);
-      cupGroup.add(coasterGlow);
-
-      // --- 2. 3D POURING COFFEE FLASK (GOOSENECK CARAFE) ---
+      // --- 2. ARTISANAL TEAPOT / POURING COFFEE FLASK (ALWAYS VISIBLE!) ---
       const flaskGroup = new THREE.Group();
-      flaskGroup.position.set(3.4, 4.6, -0.4);
       cupRig.add(flaskGroup);
 
-      const flaskBronzeMat = new THREE.MeshStandardMaterial({
-        color: 0x261710,
-        roughness: 0.22,
-        metalness: 0.65
+      const teapotBodyMat = new THREE.MeshPhongMaterial({
+        color: 0x3b2214,
+        emissive: 0x1a0b04,
+        specular: 0xf4c882,
+        shininess: 78
       });
 
-      const flaskGlassMat = new THREE.MeshStandardMaterial({
-        color: 0x3b1f0e,
-        emissive: 0x2a1104,
-        emissiveIntensity: 0.35,
-        roughness: 0.14,
-        metalness: 0.25,
-        transparent: true,
-        opacity: 0.9
+      const teapotBandMat = new THREE.MeshPhongMaterial({
+        color: 0x613214,
+        emissive: 0x2c1104,
+        specular: 0xffe0aa,
+        shininess: 90
       });
 
-      // Fluted Flask Body
+      // Rounded Teapot / Kettle Belly Silhouette
       const flaskPoints = [
         new THREE.Vector2(0.0, 0.0),
-        new THREE.Vector2(0.68, 0.0),
-        new THREE.Vector2(0.76, 0.18),
-        new THREE.Vector2(0.72, 0.78),
-        new THREE.Vector2(0.52, 1.38),
-        new THREE.Vector2(0.42, 1.65),
-        new THREE.Vector2(0.46, 1.72),
-        new THREE.Vector2(0.4, 1.72),
-        new THREE.Vector2(0.37, 1.65)
+        new THREE.Vector2(0.62, 0.0),
+        new THREE.Vector2(0.84, 0.28),
+        new THREE.Vector2(0.88, 0.62),
+        new THREE.Vector2(0.72, 1.05),
+        new THREE.Vector2(0.5, 1.38),
+        new THREE.Vector2(0.44, 1.54),
+        new THREE.Vector2(0.49, 1.6),
+        new THREE.Vector2(0.38, 1.64),
+        new THREE.Vector2(0.0, 1.68)
       ];
-      const flaskBody = new THREE.Mesh(new THREE.LatheGeometry(flaskPoints, 64), flaskBronzeMat);
-      flaskGroup.add(flaskBody);
+      flaskGroup.add(new THREE.Mesh(new THREE.LatheGeometry(flaskPoints, 28), teapotBodyMat));
 
-      // Warm coffee-filled glass viewing band
-      const flaskBand = new THREE.Mesh(new THREE.CylinderGeometry(0.725, 0.755, 0.5, 48), flaskGlassMat);
-      flaskBand.position.y = 0.48;
+      const flaskBand = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.83, 0.87, 0.26, 24),
+        teapotBandMat
+      );
+      flaskBand.position.y = 0.56;
       flaskGroup.add(flaskBand);
 
-      // Gold collar & lid finial
-      const flaskCollar = new THREE.Mesh(new THREE.TorusGeometry(0.44, 0.025, 16, 48), goldMat);
+      const flaskCollar = new THREE.Mesh(new THREE.TorusGeometry(0.46, 0.028, 8, 24), goldMat);
       flaskCollar.rotation.x = Math.PI / 2;
-      flaskCollar.position.y = 1.68;
+      flaskCollar.position.y = 1.56;
       flaskGroup.add(flaskCollar);
 
-      const flaskLid = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.08, 48), flaskBronzeMat);
-      flaskLid.position.y = 1.74;
-      flaskGroup.add(flaskLid);
-
-      const flaskKnob = new THREE.Mesh(new THREE.SphereGeometry(0.09, 20, 16), goldMat);
-      flaskKnob.position.y = 1.84;
+      const flaskKnob = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), goldMat);
+      flaskKnob.position.y = 1.76;
       flaskGroup.add(flaskKnob);
 
-      // Gooseneck Spout (extends to the left so tilting +Z pours cleanly into cup)
+      // Curved Teapot Spout extending left
       const spoutCurve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(-0.62, 0.35, 0),
-        new THREE.Vector3(-1.02, 0.55, 0),
-        new THREE.Vector3(-1.14, 1.25, 0),
-        new THREE.Vector3(-1.42, 1.56, 0)
+        new THREE.Vector3(-0.76, 0.42, 0),
+        new THREE.Vector3(-1.14, 0.64, 0),
+        new THREE.Vector3(-1.24, 1.24, 0),
+        new THREE.Vector3(-1.46, 1.52, 0)
       ]);
-      const spoutMesh = new THREE.Mesh(
-        new THREE.TubeGeometry(spoutCurve, 32, 0.065, 16, false),
-        flaskBronzeMat
+      flaskGroup.add(
+        new THREE.Mesh(new THREE.TubeGeometry(spoutCurve, 16, 0.075, 10, false), teapotBodyMat)
       );
-      flaskGroup.add(spoutMesh);
 
-      const spoutTipRing = new THREE.Mesh(new THREE.TorusGeometry(0.068, 0.015, 10, 24), goldMat);
-      spoutTipRing.position.set(-1.42, 1.56, 0);
+      const spoutTipRing = new THREE.Mesh(new THREE.TorusGeometry(0.078, 0.018, 6, 16), goldMat);
+      spoutTipRing.position.set(-1.46, 1.52, 0);
       spoutTipRing.rotation.z = Math.PI * 0.35;
       flaskGroup.add(spoutTipRing);
 
-      // Invisible anchor right at spout tip for exact stream origin tracking
-      const spoutTipAnchor = new THREE.Object3D();
-      spoutTipAnchor.position.set(-1.44, 1.55, 0);
-      flaskGroup.add(spoutTipAnchor);
-
-      // Ergonomic Flask Handle (on the right)
+      // Ergonomic Gold Teapot Handle on right
       const flaskHandleCurve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(0.46, 1.48, 0),
-        new THREE.Vector3(1.06, 1.42, 0),
-        new THREE.Vector3(1.16, 0.85, 0),
-        new THREE.Vector3(0.72, 0.34, 0)
+        new THREE.Vector3(0.48, 1.38, 0),
+        new THREE.Vector3(1.12, 1.34, 0),
+        new THREE.Vector3(1.18, 0.78, 0),
+        new THREE.Vector3(0.78, 0.34, 0)
       ]);
-      const flaskHandle = new THREE.Mesh(
-        new THREE.TubeGeometry(flaskHandleCurve, 28, 0.055, 14, false),
-        goldMat
+      flaskGroup.add(
+        new THREE.Mesh(new THREE.TubeGeometry(flaskHandleCurve, 16, 0.06, 8, false), goldMat)
       );
-      flaskGroup.add(flaskHandle);
 
-      // --- 3. LIVE POURING COFFEE STREAM & SPLASH DROPLETS ---
-      const pourStreamGroup = new THREE.Group();
-      cupRig.add(pourStreamGroup);
-
-      const streamMat = new THREE.MeshStandardMaterial({
-        color: 0x5c2b10,
-        emissive: 0x8f4716,
-        emissiveIntensity: 0.45,
-        roughness: 0.12,
-        metalness: 0.22,
-        transparent: true,
-        opacity: 0.94
+      // --- 3. LIVE POURING STREAM & SPLASH DROPLETS (InstancedMesh) ---
+      const streamMat = new THREE.MeshPhongMaterial({
+        color: 0x6b3212,
+        emissive: 0x7d3b12,
+        specular: 0xffd79e,
+        shininess: 85
       });
 
-      const streamBeadCount = 44;
-      const streamBeadGeo = new THREE.SphereGeometry(0.055, 14, 12);
-      const streamBeads = [];
-      for (let i = 0; i < streamBeadCount; i++) {
-        const m = new THREE.Mesh(streamBeadGeo, streamMat);
-        m.visible = false;
-        pourStreamGroup.add(m);
-        streamBeads.push(m);
-      }
+      const streamInstanced = new THREE.InstancedMesh(
+        new THREE.SphereGeometry(0.056, 8, 6),
+        streamMat,
+        streamBeadCount
+      );
+      cupRig.add(streamInstanced);
 
-      // Splash droplets bouncing at impact point on crema surface
-      const splashCount = 16;
+      const splashInstanced = new THREE.InstancedMesh(
+        new THREE.SphereGeometry(0.028, 6, 6),
+        streamMat,
+        splashCount
+      );
+      cupRig.add(splashInstanced);
+
       const splashDrops = [];
-      const splashGeo = new THREE.SphereGeometry(0.028, 10, 8);
       for (let i = 0; i < splashCount; i++) {
-        const drop = new THREE.Mesh(splashGeo, streamMat);
-        drop.visible = false;
-        pourStreamGroup.add(drop);
         splashDrops.push({
-          mesh: drop,
           progress: Math.random(),
-          speed: 1.4 + Math.random() * 1.1,
+          speed: 1.45 + Math.random() * 1.1,
           angle: (i / splashCount) * Math.PI * 2 + Math.random() * 0.4,
           dist: 0.16 + Math.random() * 0.28,
-          height: 0.14 + Math.random() * 0.22
+          height: 0.14 + Math.random() * 0.24
         });
       }
 
-      // Golden Orbital Halo Rings
-      const haloMat = new THREE.MeshBasicMaterial({
-        color: 0xe0a85c,
-        transparent: true,
-        opacity: 0.15
-      });
-      const haloRing1 = new THREE.Mesh(new THREE.TorusGeometry(3.6, 0.01, 12, 120), haloMat);
+      // Subtle Golden Halo Ring
+      const haloRing1 = new THREE.Mesh(
+        new THREE.TorusGeometry(3.4, 0.012, 6, 48),
+        new THREE.MeshBasicMaterial({ color: 0xe0a85c, transparent: true, opacity: 0.18 })
+      );
       haloRing1.rotation.x = 1.15;
       haloRing1.rotation.y = 0.35;
       cupGroup.add(haloRing1);
 
-      const haloRing2 = new THREE.Mesh(new THREE.TorusGeometry(4.3, 0.008, 12, 120), haloMat);
-      haloRing2.rotation.x = -0.9;
-      haloRing2.rotation.y = -0.45;
-      cupGroup.add(haloRing2);
-
       // --- 4. RISING SILKY STEAM PARTICLES ---
-      const steamCount = 52;
       const steamParticles = [];
       const steamGroup = new THREE.Group();
       steamGroup.position.set(0, 1.5, 0);
@@ -1573,68 +1560,67 @@
         });
         const sprite = new THREE.Sprite(mat);
         const progress = Math.random();
-        const baseScale = 0.65 + Math.random() * 0.95;
+        const baseScale = 0.65 + Math.random() * 0.85;
         sprite.scale.set(baseScale, baseScale, 1);
         steamGroup.add(sprite);
 
         steamParticles.push({
           sprite,
           progress,
-          speed: 0.15 + Math.random() * 0.14,
+          speed: 0.17 + Math.random() * 0.14,
           swirlOffset: Math.random() * Math.PI * 2,
-          swirlRadius: 0.16 + Math.random() * 0.34,
+          swirlRadius: 0.16 + Math.random() * 0.3,
           baseScale
         });
       }
 
-      // --- 5. GOURMET SPRINKLED DONUTS ---
+      // --- 5. FLOATING DONUTS ---
       const floatingDonuts = [];
-      const doughMat = new THREE.MeshStandardMaterial({
+      const doughMat = new THREE.MeshPhongMaterial({
         color: 0xc88a4a,
-        roughness: 0.56,
-        metalness: 0.05
+        specular: 0x5c3a1a,
+        shininess: 22
       });
-      const glazeMatDark = new THREE.MeshStandardMaterial({
-        color: 0x2a140b,
-        roughness: 0.16,
-        metalness: 0.22
+      const glazeMatDark = new THREE.MeshPhongMaterial({
+        color: 0x2d160c,
+        specular: 0xf4c786,
+        shininess: 72
       });
-      const glazeMatCaramel = new THREE.MeshStandardMaterial({
+      const glazeMatCaramel = new THREE.MeshPhongMaterial({
         color: 0xd99648,
-        roughness: 0.22,
-        metalness: 0.38
+        specular: 0xffe4b8,
+        shininess: 68
       });
-      const sprinkleColors = [0xf6d59f, 0xfff5e4, 0xb87432];
-      const sprinkleGeo = new THREE.BoxGeometry(0.09, 0.03, 0.03);
-
-      const donutConfigs = [
-        { pos: [-4.6, 2.3, -2.4], scale: 0.72, glaze: glazeMatDark },
-        { pos: [-5.8, -2.6, -4.2], scale: 0.6, glaze: glazeMatCaramel },
-        { pos: [5.6, -3.2, -3.5], scale: 0.66, glaze: glazeMatDark },
-        { pos: [0.4, 4.1, -5.2], scale: 0.55, glaze: glazeMatCaramel },
-        { pos: [-3.2, -6.2, -2.8], scale: 0.62, glaze: glazeMatDark }
+      const sharedSprinkleMats = [
+        new THREE.MeshBasicMaterial({ color: 0xf6d59f }),
+        new THREE.MeshBasicMaterial({ color: 0xfff5e4 }),
+        new THREE.MeshBasicMaterial({ color: 0xb87432 })
       ];
+      const sprinkleGeo = new THREE.BoxGeometry(0.09, 0.03, 0.03);
+      const donutDoughGeo = new THREE.TorusGeometry(0.68, 0.29, 12, torusTubular);
+      const donutIcingGeo = new THREE.TorusGeometry(0.68, 0.265, 10, torusTubular);
+
+      const allDonutConfigs = [
+        { pos: [-4.2, 2.2, -2.6], scale: 0.68, glaze: glazeMatDark },
+        { pos: [-5.2, -2.4, -4.0], scale: 0.56, glaze: glazeMatCaramel },
+        { pos: [5.0, -2.8, -3.4], scale: 0.62, glaze: glazeMatDark },
+        { pos: [0.2, 4.0, -5.0], scale: 0.52, glaze: glazeMatCaramel }
+      ];
+      const donutConfigs = isMobile ? allDonutConfigs.slice(0, 2) : allDonutConfigs;
 
       donutConfigs.forEach((cfg, idx) => {
         const donut = new THREE.Group();
-        const dough = new THREE.Mesh(new THREE.TorusGeometry(0.68, 0.29, 26, 54), doughMat);
-        const icing = new THREE.Mesh(new THREE.TorusGeometry(0.68, 0.265, 22, 54), cfg.glaze);
+        const dough = new THREE.Mesh(donutDoughGeo, doughMat);
+        const icing = new THREE.Mesh(donutIcingGeo, cfg.glaze);
         icing.position.z = 0.055;
         donut.add(dough, icing);
 
-        for (let s = 0; s < 14; s++) {
-          const ang = (s / 14) * Math.PI * 2 + Math.random() * 0.2;
-          const rad = 0.54 + Math.random() * 0.26;
-          const spr = new THREE.Mesh(
-            sprinkleGeo,
-            new THREE.MeshStandardMaterial({
-              color: sprinkleColors[s % sprinkleColors.length],
-              roughness: 0.3,
-              metalness: 0.5
-            })
-          );
+        for (let s = 0; s < 10; s++) {
+          const ang = (s / 10) * Math.PI * 2;
+          const rad = 0.65;
+          const spr = new THREE.Mesh(sprinkleGeo, sharedSprinkleMats[s % sharedSprinkleMats.length]);
           spr.position.set(Math.cos(ang) * rad, Math.sin(ang) * rad, 0.31);
-          spr.rotation.z = Math.random() * Math.PI;
+          spr.rotation.z = ang;
           donut.add(spr);
         }
 
@@ -1646,98 +1632,54 @@
         floatingDonuts.push({
           mesh: donut,
           baseY: cfg.pos[1],
-          floatSpeed: 0.42 + idx * 0.11,
+          floatSpeed: 0.5 + idx * 0.12,
           floatAmp: 0.28 + idx * 0.05,
-          rotSpeedX: 0.15 + idx * 0.04,
-          rotSpeedY: 0.22 + idx * 0.03,
+          rotSpeedX: 0.22 + idx * 0.05,
+          rotSpeedY: 0.3 + idx * 0.04,
           phase: idx * 1.5
         });
       });
 
-      // --- 6. SCULPTED ROASTED COFFEE BEANS ---
-      const floatingBeans = [];
-      const beanMat = new THREE.MeshStandardMaterial({
-        color: 0x3b2011,
-        roughness: 0.38,
-        metalness: 0.14
+      // --- 6. INSTANCED COFFEE BEANS ---
+      const beanMat = new THREE.MeshPhongMaterial({
+        color: 0x422312,
+        specular: 0xa66a3c,
+        shininess: 35
       });
-      const seamMat = new THREE.MeshStandardMaterial({
-        color: 0x150904,
-        roughness: 0.85
-      });
+      const beanGeo = new THREE.SphereGeometry(0.24, 10, 8);
+      beanGeo.scale(1, 0.6, 1.42);
+      const beanInstanced = new THREE.InstancedMesh(beanGeo, beanMat, beanCount);
+      worldGroup.add(beanInstanced);
 
-      const beanGeo = new THREE.SphereGeometry(0.24, 20, 16);
-      beanGeo.scale(1, 0.62, 1.4);
-      const seamGeo = new THREE.BoxGeometry(0.045, 0.12, 0.56);
-
-      for (let i = 0; i < 32; i++) {
-        const bean = new THREE.Group();
-        const body = new THREE.Mesh(beanGeo, beanMat);
-        const seam = new THREE.Mesh(seamGeo, seamMat);
-        seam.position.y = 0.11;
-        bean.add(body, seam);
-
-        const x = (Math.random() - 0.5) * 16;
-        const y = (Math.random() - 0.5) * 14;
-        const z = -1.2 - Math.random() * 8.5;
-        const scale = 0.55 + Math.random() * 0.72;
-
-        bean.position.set(x, y, z);
-        bean.scale.setScalar(scale);
-        bean.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI);
-        worldGroup.add(bean);
-
-        floatingBeans.push({
-          mesh: bean,
-          baseY: y,
-          floatSpeed: 0.38 + Math.random() * 0.5,
-          floatAmp: 0.18 + Math.random() * 0.25,
-          rotX: (Math.random() - 0.5) * 0.45,
-          rotY: (Math.random() - 0.5) * 0.58,
+      const beanData = [];
+      for (let i = 0; i < beanCount; i++) {
+        beanData.push({
+          x: (Math.random() - 0.5) * (isMobile ? 9 : 15),
+          baseY: (Math.random() - 0.5) * 12,
+          z: -1.5 - Math.random() * 7.5,
+          scale: 0.58 + Math.random() * 0.68,
+          rx: Math.random() * Math.PI,
+          ry: Math.random() * Math.PI,
+          rz: Math.random() * Math.PI,
+          rotX: (Math.random() - 0.5) * 0.7,
+          rotY: (Math.random() - 0.5) * 0.8,
+          floatSpeed: 0.45 + Math.random() * 0.55,
+          floatAmp: 0.22 + Math.random() * 0.25,
           phase: Math.random() * Math.PI * 2
         });
       }
 
-      // --- 7. VOLUMETRIC GOLDEN BOKEH ORBS ---
-      const bokehOrbs = [];
-      for (let i = 0; i < 12; i++) {
-        const orbMat = new THREE.SpriteMaterial({
-          map: bokehTexture,
-          color: i % 2 === 0 ? 0xf2c278 : 0xd8843b,
-          transparent: true,
-          opacity: 0.24 + Math.random() * 0.2,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false
-        });
-        const orb = new THREE.Sprite(orbMat);
-        const x = (Math.random() - 0.5) * 18;
-        const y = (Math.random() - 0.5) * 14;
-        const z = -4.5 - Math.random() * 7;
-        const s = 2.4 + Math.random() * 3.4;
-        orb.position.set(x, y, z);
-        orb.scale.set(s, s, 1);
-        worldGroup.add(orb);
-        bokehOrbs.push({
-          sprite: orb,
-          baseY: y,
-          baseX: x,
-          speed: 0.25 + Math.random() * 0.25,
-          phase: Math.random() * Math.PI * 2
-        });
-      }
-
-      // --- 8. TWINKLING EMBER SPARKS ---
-      const emberCount = 120;
+      // --- 7. TWINKLING EMBER SPARKS ---
       const emberPositions = new Float32Array(emberCount * 3);
       const emberSpeeds = [];
 
       for (let i = 0; i < emberCount; i++) {
-        emberPositions[i * 3] = (Math.random() - 0.5) * 19;
-        emberPositions[i * 3 + 1] = (Math.random() - 0.5) * 14;
-        emberPositions[i * 3 + 2] = (Math.random() - 0.5) * 11 - 1;
+        emberPositions[i * 3] = (Math.random() - 0.5) * (isMobile ? 10 : 18);
+        emberPositions[i * 3 + 1] = (Math.random() - 0.5) * 12;
+        emberPositions[i * 3 + 2] = (Math.random() - 0.5) * 9 - 1;
         emberSpeeds.push({
-          vy: 0.22 + Math.random() * 0.48,
-          drift: (Math.random() - 0.5) * 0.22,
+          vy: 0.28 + Math.random() * 0.5,
+          drift: (Math.random() - 0.5) * 0.28,
           phase: Math.random() * Math.PI * 2
         });
       }
@@ -1755,25 +1697,29 @@
         depthWrite: false
       });
 
-      const emberPoints = new THREE.Points(emberGeo, emberMat);
-      worldGroup.add(emberPoints);
+      worldGroup.add(new THREE.Points(emberGeo, emberMat));
 
-      // --- MOUSE & SCROLL STATE ---
+      // --- MOUSE, SCROLL & VISIBILITY STATE ---
       let targetMouseX = 0;
       let targetMouseY = 0;
       let currentMouseX = 0;
       let currentMouseY = 0;
       let targetScroll = 0;
       let currentScroll = 0;
+      let scrollVelocity = 0;
+      let prevScroll = 0;
+      let isPageVisible = !document.hidden;
 
-      window.addEventListener(
-        "pointermove",
-        (e) => {
-          targetMouseX = (e.clientX / window.innerWidth - 0.5) * 2;
-          targetMouseY = (e.clientY / window.innerHeight - 0.5) * 2;
-        },
-        { passive: true }
-      );
+      if (!isCoarse) {
+        window.addEventListener(
+          "pointermove",
+          (e) => {
+            targetMouseX = (e.clientX / window.innerWidth - 0.5) * 2;
+            targetMouseY = (e.clientY / window.innerHeight - 0.5) * 2;
+          },
+          { passive: true }
+        );
+      }
 
       function readScroll() {
         const maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
@@ -1782,256 +1728,218 @@
       window.addEventListener("scroll", readScroll, { passive: true });
       readScroll();
 
+      document.addEventListener("visibilitychange", () => {
+        isPageVisible = !document.hidden;
+      });
+
       window.addEventListener("resize", () => {
+        const mobileNow = window.innerWidth <= 768;
+        const dprCap = mobileNow || isCoarse ? 1 : 1.5;
         camera.aspect = window.innerWidth / window.innerHeight;
         camera.updateProjectionMatrix();
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 3));
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, dprCap));
         renderer.setSize(window.innerWidth, window.innerHeight);
       });
 
-      // Reusable vectors for zero-GC animation loop
-      const spoutWorld = new THREE.Vector3();
-      const spoutLocal = new THREE.Vector3();
-      const targetStreamEnd = new THREE.Vector3();
+      const dummyObj = new THREE.Object3D();
       const camHeroPos = new THREE.Vector3();
       const camPourPos = new THREE.Vector3();
-      const camOverheadPos = new THREE.Vector3();
-      const camInsidePos = new THREE.Vector3();
+      const camTopViewPos = new THREE.Vector3();
       const camFinalPos = new THREE.Vector3();
 
       const lookHero = new THREE.Vector3();
       const lookPour = new THREE.Vector3();
-      const lookOverhead = new THREE.Vector3();
-      const lookInside = new THREE.Vector3();
+      const lookTopView = new THREE.Vector3();
       const lookFinal = new THREE.Vector3();
 
       const clock = new THREE.Clock();
 
       function animate() {
         requestAnimationFrame(animate);
+        if (!isPageVisible) {
+          clock.getDelta();
+          return;
+        }
+
         const dt = Math.min(clock.getDelta(), 0.05);
         const elapsed = clock.getElapsedTime();
 
-        currentMouseX += (targetMouseX - currentMouseX) * 0.055;
-        currentMouseY += (targetMouseY - currentMouseY) * 0.055;
-        currentScroll += (targetScroll - currentScroll) * 0.055;
+        currentMouseX += (targetMouseX - currentMouseX) * 0.06;
+        currentMouseY += (targetMouseY - currentMouseY) * 0.06;
+        currentScroll += (targetScroll - currentScroll) * 0.07;
+
+        const rawDelta = Math.abs(currentScroll - prevScroll);
+        prevScroll = currentScroll;
+        scrollVelocity = Math.min(2.5, scrollVelocity * 0.9 + rawDelta * 26);
 
         const s = currentScroll;
+        const narrow = window.innerWidth <= 768;
 
-        // Scroll phase curves
-        const pourEnter = smoothstep(0.05, 0.24, s);
-        const pourExit = 1 - smoothstep(0.55, 0.72, s);
-        const pourIntensity = pourEnter * pourExit;
-        const flaskRetract = smoothstep(0.55, 0.78, s);
-        const fillProgress = smoothstep(0.14, 0.62, s);
+        // Live teapot pour: gentle live stream even at s=0, deeper pour on scroll, eases out for top-of-cup view
+        const scrollPourBoost = smoothstep(0.04, 0.25, s);
+        const topViewBlend = smoothstep(0.65, 0.96, s);
+        const liveIdlePour = 0.48 + Math.sin(elapsed * 1.2) * 0.1;
+        const pourIntensity =
+          THREE.MathUtils.lerp(liveIdlePour, 1.0, scrollPourBoost) * (1 - topViewBlend);
+        const fillProgress = smoothstep(0.08, 0.65, s);
 
-        const diveApproach = smoothstep(0.58, 0.82, s);
-        const diveInside = smoothstep(0.8, 1.0, s);
-
-        // --- CUP RIG & CUP LIQUID LEVEL ---
-        const isMobile = window.innerWidth < 768;
-        const baseX = isMobile ? 0.25 : 2.95;
-        // Center cup gracefully as we pour & dive inside
-        const cupX = THREE.MathUtils.lerp(baseX, 0.0, smoothstep(0.18, 0.82, s));
-        const cupY = -0.55 + Math.sin(elapsed * 0.85) * 0.05 * (1 - diveInside);
+        // --- CUP RIG POSITION (ALWAYS CENTERED IN MOBILE TOP BREATHER WINDOW!) ---
+        cupRig.scale.setScalar(narrow ? 0.78 : 1.0);
+        const cupX = narrow
+          ? THREE.MathUtils.lerp(-0.32, 0.0, topViewBlend)
+          : THREE.MathUtils.lerp(2.65, 0.0, smoothstep(0.18, 0.85, s));
+        const cupY = narrow
+          ? THREE.MathUtils.lerp(1.45, -0.25, smoothstep(0.05, 0.55, s)) +
+            Math.sin(elapsed * 1.0) * 0.05
+          : -0.45 + Math.sin(elapsed * 0.95) * 0.06;
         cupRig.position.set(cupX, cupY, 0.2);
 
-        // Cup slowly rotates; slows gently inside the cup for dreamy swirl
-        cupGroup.rotation.y += dt * THREE.MathUtils.lerp(0.28, 0.14, diveInside);
-        const surfaceLocalY = 1.18 + fillProgress * 0.34;
+        cupGroup.rotation.y += dt * (THREE.MathUtils.lerp(0.32, 0.2, topViewBlend) + scrollVelocity * 0.35);
+        const surfaceLocalY = 1.22 + fillProgress * 0.3;
         coffeeLiquidGroup.position.y = surfaceLocalY;
 
-        // Rotate swirling crema vortex inside cup
+        // Swirling crema vortex on top of cup
         const vPos = vortexGeo.getAttribute("position");
         for (let i = 0; i < vortexCount; i++) {
           const vd = vortexData[i];
-          vd.a += dt * vd.speed * (1 + pourIntensity * 0.8 + diveInside * 0.6);
+          vd.a += dt * vd.speed * (1 + pourIntensity * 0.85 + topViewBlend * 0.55 + scrollVelocity * 0.4);
           vPos.setX(i, Math.cos(vd.a) * vd.r);
           vPos.setZ(i, Math.sin(vd.a) * vd.r);
         }
         vPos.needsUpdate = true;
-        vortexMat.opacity = 0.28 + pourIntensity * 0.25 + diveInside * 0.55;
-        vortexMat.size = 0.08 + diveInside * 0.06;
+        vortexMat.opacity = 0.32 + pourIntensity * 0.25 + topViewBlend * 0.3;
 
-        // Animate concentric ripple rings on crema surface during pour & dive
-        const rippleStrength = Math.max(pourIntensity, diveInside * 0.45);
+        // Concentric crema ripple rings
+        const rippleStrength = Math.max(pourIntensity, topViewBlend * 0.35);
         for (let i = 0; i < rippleRings.length; i++) {
           const r = rippleRings[i];
-          r.phase = (r.phase + dt * (0.65 + pourIntensity * 0.55)) % 1;
-          const scale = 0.6 + r.phase * 7.2;
-          r.mesh.scale.setScalar(scale);
-          r.mat.opacity = rippleStrength * (1 - r.phase) * 0.42;
+          r.phase = (r.phase + dt * (0.7 + pourIntensity * 0.55)) % 1;
+          r.mesh.scale.setScalar(0.6 + r.phase * 7.2);
+          r.mat.opacity = rippleStrength * (1 - r.phase) * 0.44;
         }
 
-        // Animate rising effervescent golden bubbles inside the cup
-        for (let i = 0; i < insideBubbles.length; i++) {
-          const b = insideBubbles[i];
-          b.progress = (b.progress + dt * b.speed * (0.7 + diveInside * 0.9)) % 1;
-          const a = b.angle + elapsed * b.swirl * 0.35;
-          const y = surfaceLocalY * 0.95 + b.progress * 0.72;
-          b.mesh.position.set(Math.cos(a) * b.rad, y, Math.sin(a) * b.rad);
-          b.mesh.visible = diveApproach > 0.05 || pourIntensity > 0.1;
-        }
-        interiorLight.intensity = 0.7 + pourIntensity * 1.6 + diveInside * 2.4;
-
-        // --- FLASK POISE, TILT & LIVE POUR STREAM ---
-        const flaskX =
-          THREE.MathUtils.lerp(3.5, 1.88, pourEnter) + flaskRetract * 3.2;
+        // --- TEAPOT / FLASK ALWAYS INSIDE FRAME ON BOTH MOBILE & DESKTOP ---
+        const flaskBaseX = narrow ? 1.38 : 1.98;
+        const flaskX = flaskBaseX + topViewBlend * (narrow ? 1.2 : 2.2);
         const flaskY =
-          THREE.MathUtils.lerp(4.75, 2.95, pourEnter) +
-          flaskRetract * 2.9 +
-          Math.sin(elapsed * 1.2) * 0.04;
-        const flaskZ = THREE.MathUtils.lerp(-0.4, 0.0, pourEnter) - flaskRetract * 1.4;
+          (narrow ? 2.25 : 2.88) +
+          topViewBlend * 1.6 +
+          Math.sin(elapsed * 1.35) * 0.05;
+        const flaskZ = -topViewBlend * 1.1;
+        const flaskRz = 0.14 + pourIntensity * 0.56;
 
         flaskGroup.position.set(flaskX, flaskY, flaskZ);
-        flaskGroup.rotation.z = 0.06 + pourIntensity * 0.68;
-        flaskGroup.rotation.y = Math.sin(elapsed * 0.7) * 0.08 * (1 - pourIntensity);
-        flaskGroup.visible = flaskRetract < 0.98;
+        flaskGroup.rotation.z = flaskRz;
+        flaskGroup.rotation.y = Math.sin(elapsed * 0.8) * 0.08 * (1 - pourIntensity);
+        flaskGroup.visible = topViewBlend < 0.96;
 
-        // Compute world -> local spout tip for pouring stream
-        cupRig.updateMatrixWorld(true);
-        spoutTipAnchor.getWorldPosition(spoutWorld);
-        spoutLocal.copy(spoutWorld);
-        cupRig.worldToLocal(spoutLocal);
+        const cosZ = Math.cos(flaskRz);
+        const sinZ = Math.sin(flaskRz);
+        const spoutLocalX = flaskX + (-1.46 * cosZ - 1.52 * sinZ);
+        const spoutLocalY = flaskY + (-1.46 * sinZ + 1.52 * cosZ);
+        const impactY = surfaceLocalY * 1.06;
 
-        const impactY = surfaceLocalY * 1.08; // scaled by cupGroup 1.08
-        targetStreamEnd.set(0, impactY, 0);
+        const isPouring = pourIntensity > 0.18;
+        streamInstanced.visible = isPouring;
+        splashInstanced.visible = isPouring;
 
-        const isPouring = pourIntensity > 0.14;
-        for (let i = 0; i < streamBeadCount; i++) {
-          const bead = streamBeads[i];
-          if (!isPouring) {
-            bead.visible = false;
-            continue;
+        if (isPouring) {
+          for (let i = 0; i < streamBeadCount; i++) {
+            const t = (i / streamBeadCount + elapsed * 1.9) % 1;
+            const x = THREE.MathUtils.lerp(spoutLocalX, 0, Math.pow(t, 0.85));
+            const y = THREE.MathUtils.lerp(spoutLocalY, impactY, t * t * 0.55 + t * 0.45);
+            const z = THREE.MathUtils.lerp(flaskZ, 0, t);
+            const pulse = 0.88 + Math.sin(t * 14 - elapsed * 18) * 0.14;
+            const taper = (1.1 - t * 0.38) * Math.min(1, pourIntensity * 1.15) * pulse;
+
+            dummyObj.position.set(x, y, z);
+            dummyObj.rotation.set(0, 0, 0);
+            dummyObj.scale.set(taper * 0.9, taper * 1.38, taper * 0.9);
+            dummyObj.updateMatrix();
+            streamInstanced.setMatrixAt(i, dummyObj.matrix);
           }
-          bead.visible = true;
-          const t = ((i / streamBeadCount) + elapsed * 1.85) % 1;
-          // Parabolic gravity curve from spout tip to cup center
-          const x = THREE.MathUtils.lerp(spoutLocal.x, targetStreamEnd.x, Math.pow(t, 0.85));
-          const y = THREE.MathUtils.lerp(spoutLocal.y, targetStreamEnd.y, t * t * 0.55 + t * 0.45);
-          const z = THREE.MathUtils.lerp(spoutLocal.z, targetStreamEnd.z, t);
-          bead.position.set(x, y, z);
+          streamInstanced.instanceMatrix.needsUpdate = true;
 
-          const pulse = 0.85 + Math.sin(t * 14 - elapsed * 18) * 0.16;
-          const taper = (1.15 - t * 0.42) * pourIntensity * pulse;
-          bead.scale.set(taper * 0.9, taper * 1.35, taper * 0.9);
+          for (let i = 0; i < splashCount; i++) {
+            const sp = splashDrops[i];
+            sp.progress = (sp.progress + dt * sp.speed) % 1;
+            const r = sp.progress * sp.dist;
+            const arcY = Math.sin(sp.progress * Math.PI) * sp.height * pourIntensity;
+            const sc = (1 - sp.progress * 0.6) * pourIntensity;
+
+            dummyObj.position.set(Math.cos(sp.angle) * r, impactY + arcY, Math.sin(sp.angle) * r);
+            dummyObj.rotation.set(0, 0, 0);
+            dummyObj.scale.setScalar(sc);
+            dummyObj.updateMatrix();
+            splashInstanced.setMatrixAt(i, dummyObj.matrix);
+          }
+          splashInstanced.instanceMatrix.needsUpdate = true;
         }
 
-        // Impact splash droplets
-        for (let i = 0; i < splashDrops.length; i++) {
-          const sp = splashDrops[i];
-          if (!isPouring) {
-            sp.mesh.visible = false;
-            continue;
-          }
-          sp.mesh.visible = true;
-          sp.progress = (sp.progress + dt * sp.speed) % 1;
-          const r = sp.progress * sp.dist;
-          const arcY = Math.sin(sp.progress * Math.PI) * sp.height * pourIntensity;
-          sp.mesh.position.set(
-            Math.cos(sp.angle) * r,
-            impactY + arcY,
-            Math.sin(sp.angle) * r
-          );
-          const sc = (1 - sp.progress * 0.6) * pourIntensity;
-          sp.mesh.scale.setScalar(sc);
-        }
+        // --- CAMERA CHOREOGRAPHY (HERO -> POUR -> TOP-OF-CUP OVERHEAD) ---
+        const isPortrait = window.innerWidth / window.innerHeight < 0.85;
+        const heroZ = isPortrait ? 12.2 : 10.6;
 
-        // --- 4-ACT CAMERA DIVE CHOREOGRAPHY ---
-        const parallaxW = 1 - diveInside * 0.82;
+        camHeroPos.set(currentMouseX * 0.55, narrow ? 1.7 : 1.35 - currentMouseY * 0.35, heroZ);
+        lookHero.set(narrow ? 0.0 : 0.45, narrow ? 2.2 : 0.35, 0);
 
-        // Act 1: Hero wide composition
-        camHeroPos.set(currentMouseX * 0.65, 1.35 - currentMouseY * 0.4, 10.6);
-        lookHero.set(0.45, 0.25, 0);
-
-        // Act 2: Pouring showcase framing flask + cup
         camPourPos.set(
-          cupX - 1.15 + currentMouseX * 0.5,
-          cupY + 2.65 - currentMouseY * 0.35,
-          7.4
+          cupX - (narrow ? 0.15 : 1.0) + currentMouseX * 0.45,
+          cupY + (narrow ? 2.1 : 2.55) - currentMouseY * 0.3,
+          narrow ? 10.8 : 7.8
         );
-        lookPour.set(cupX + 0.3, cupY + 1.8, 0.2);
+        lookPour.set(cupX + (narrow ? 0.15 : 0.35), cupY + 1.55, 0.2);
 
-        // Act 3: Overhead sweep over the rim
-        camOverheadPos.set(
-          cupX + currentMouseX * 0.25,
-          cupY + 4.35,
-          0.2 + 1.55
+        camTopViewPos.set(
+          cupX + currentMouseX * 0.3,
+          cupY + (narrow ? 5.6 : 5.1) - currentMouseY * 0.2,
+          narrow ? 1.85 : 1.65
         );
-        lookOverhead.set(cupX, cupY + 1.35, 0.2);
+        lookTopView.set(cupX, cupY + 1.36, 0.2);
 
-        // Act 4: Diving INSIDE the cup into the swirling crema & bubbles!
-        camInsidePos.set(
-          cupX + currentMouseX * 0.14 * parallaxW,
-          cupY + 1.78,
-          0.2 + 0.22
-        );
-        lookInside.set(
-          cupX + Math.sin(elapsed * 0.35) * 0.12,
-          cupY + 1.24,
-          0.2 - 0.65
-        );
-
-        // Blend seamlessly across the 4 acts
-        const tPour = smoothstep(0.06, 0.34, s);
+        const tPour = smoothstep(0.05, 0.35, s);
         camFinalPos.copy(camHeroPos).lerp(camPourPos, tPour);
         lookFinal.copy(lookHero).lerp(lookPour, tPour);
 
-        camFinalPos.lerp(camOverheadPos, diveApproach);
-        lookFinal.lerp(lookOverhead, diveApproach);
-
-        camFinalPos.lerp(camInsidePos, diveInside);
-        lookFinal.lerp(lookInside, diveInside);
+        camFinalPos.lerp(camTopViewPos, topViewBlend);
+        lookFinal.lerp(lookTopView, topViewBlend);
 
         camera.position.copy(camFinalPos);
         camera.lookAt(lookFinal);
 
-        // Gradually widen FOV inside the cup for an immersive wrap-around view
         const transitionZoom = window.__cafeTransitionActive ? 7 : 0;
-        const targetFov = 42 + diveInside * 18 - transitionZoom;
+        const baseFov = isPortrait ? 48 : 42;
+        const targetFov = baseFov - transitionZoom;
         if (Math.abs(camera.fov - targetFov) > 0.05) {
           camera.fov += (targetFov - camera.fov) * 0.14;
           camera.updateProjectionMatrix();
         }
 
-        // Background color & fog density shift warmly into the cup
         const midWarmth = Math.sin(s * Math.PI);
-        scene.background
-          .copy(baseBgColor)
-          .lerp(midBgColor, midWarmth * 0.7)
-          .lerp(insideBgColor, diveInside);
+        scene.background.copy(baseBgColor).lerp(midBgColor, midWarmth * 0.7);
         scene.fog.color.copy(scene.background);
-        scene.fog.density = 0.04 + diveInside * 0.045;
 
-        // Lighting choreography
-        keyLight.position.x = 5.5 - s * 6.5;
-        keyLight.position.y = 5.5 - s * 2.5;
-        warmFill.position.x = -7.0 + s * 7.5;
+        worldGroup.rotation.y = currentMouseX * 0.06;
+        worldGroup.rotation.x = currentMouseY * 0.035;
+        haloRing1.rotation.z += dt * (0.18 + scrollVelocity * 0.3);
 
-        worldGroup.rotation.y = currentMouseX * 0.07 * parallaxW;
-        worldGroup.rotation.x = currentMouseY * 0.04 * parallaxW;
-
-        haloRing1.rotation.z += dt * 0.14;
-        haloRing2.rotation.z -= dt * 0.1;
-
-        // Rising silky steam particles
-        for (let i = 0; i < steamParticles.length; i++) {
+        // Steam sprites
+        for (let i = 0; i < steamCount; i++) {
           const p = steamParticles[i];
           p.progress += dt * p.speed * (1 + pourIntensity * 0.4);
           if (p.progress >= 1) p.progress = 0;
 
-          const y = p.progress * 3.6;
+          const y = p.progress * 3.2;
           const fadeIn = Math.min(1, p.progress * 4.2);
           const fadeOut = Math.max(0, 1 - Math.pow(p.progress, 1.45));
-          p.sprite.material.opacity =
-            fadeIn * fadeOut * (0.34 + pourIntensity * 0.16) * (1 - diveInside * 0.4);
+          p.sprite.material.opacity = fadeIn * fadeOut * (0.34 + pourIntensity * 0.16);
 
-          const swirl = elapsed * 1.15 + p.swirlOffset + p.progress * 3.4;
+          const swirl = elapsed * 1.2 + p.swirlOffset + p.progress * 3.2;
           p.sprite.position.x = Math.cos(swirl) * p.swirlRadius * (0.4 + p.progress);
           p.sprite.position.z = Math.sin(swirl) * p.swirlRadius * (0.4 + p.progress);
           p.sprite.position.y = y;
 
-          const sc = p.baseScale * (0.72 + p.progress * 1.45);
+          const sc = p.baseScale * (0.7 + p.progress * 1.35);
           p.sprite.scale.set(sc, sc, 1);
         }
 
@@ -2039,36 +1947,35 @@
         for (let i = 0; i < floatingDonuts.length; i++) {
           const d = floatingDonuts[i];
           d.mesh.position.y =
-            d.baseY + Math.sin(elapsed * d.floatSpeed + d.phase) * d.floatAmp + s * 1.6;
-          d.mesh.rotation.x += dt * d.rotSpeedX;
-          d.mesh.rotation.y += dt * d.rotSpeedY;
+            d.baseY + Math.sin(elapsed * d.floatSpeed + d.phase) * d.floatAmp + s * 1.4;
+          d.mesh.rotation.x += dt * (d.rotSpeedX + scrollVelocity * 0.25);
+          d.mesh.rotation.y += dt * (d.rotSpeedY + scrollVelocity * 0.25);
         }
 
-        // Floating coffee beans
-        for (let i = 0; i < floatingBeans.length; i++) {
-          const b = floatingBeans[i];
-          b.mesh.position.y =
-            b.baseY + Math.sin(elapsed * b.floatSpeed + b.phase) * b.floatAmp + s * 1.2;
-          b.mesh.rotation.x += dt * b.rotX;
-          b.mesh.rotation.y += dt * b.rotY;
+        // Instanced coffee beans
+        for (let i = 0; i < beanCount; i++) {
+          const b = beanData[i];
+          b.rx += dt * (b.rotX + scrollVelocity * 0.4);
+          b.ry += dt * (b.rotY + scrollVelocity * 0.4);
+          const y = b.baseY + Math.sin(elapsed * b.floatSpeed + b.phase) * b.floatAmp + s * 1.1;
+          dummyObj.position.set(b.x, y, b.z);
+          dummyObj.rotation.set(b.rx, b.ry, b.rz);
+          dummyObj.scale.setScalar(b.scale);
+          dummyObj.updateMatrix();
+          beanInstanced.setMatrixAt(i, dummyObj.matrix);
         }
+        beanInstanced.instanceMatrix.needsUpdate = true;
 
-        // Volumetric golden bokeh orbs
-        for (let i = 0; i < bokehOrbs.length; i++) {
-          const o = bokehOrbs[i];
-          o.sprite.position.y = o.baseY + Math.sin(elapsed * o.speed + o.phase) * 0.55;
-          o.sprite.position.x = o.baseX + Math.cos(elapsed * o.speed * 0.7 + o.phase) * 0.4;
-        }
-
-        // Twinkling glowing ember sparks
+        // Ember sparks
         const posAttr = emberGeo.getAttribute("position");
+        const emberBoost = 1 + scrollVelocity * 0.85;
         for (let i = 0; i < emberCount; i++) {
           const sp = emberSpeeds[i];
-          let x = posAttr.getX(i) + Math.sin(elapsed + sp.phase) * sp.drift * dt;
-          let y = posAttr.getY(i) + sp.vy * dt;
-          if (y > 7.0) {
-            y = -7.0;
-            x = (Math.random() - 0.5) * 19;
+          let x = posAttr.getX(i) + Math.sin(elapsed + sp.phase) * sp.drift * dt * emberBoost;
+          let y = posAttr.getY(i) + sp.vy * dt * emberBoost;
+          if (y > 6.5) {
+            y = -6.5;
+            x = (Math.random() - 0.5) * (isMobile ? 10 : 18);
           }
           posAttr.setXY(i, x, y);
         }
@@ -2217,6 +2124,7 @@
     initPageTransitions();
     initNavigationAndScroll();
     renderSharedFooter();
+    renderMobileQuickBar();
     renderCartShell();
 
     const page = document.body.dataset.page;
